@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Controle de Atrasos - CA Liberdade</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+    </script>
+
+    <style>
+        html { height: 100%; }
+        body { 
+            background-color: #f0f2f5; 
+            -webkit-tap-highlight-color: transparent; 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+        input, select, textarea { font-size: 16px !important; }
+        .suggestions-box {
+            max-height: 250px; overflow-y: auto; position: absolute; width: 100%; z-index: 50;
+            background: white; border: 1px solid #e2e8f0; border-radius: 0.5rem;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); display: none;
+        }
+        .suggestion-item { padding: 12px 16px; border-bottom: 1px solid #f1f5f9; cursor: pointer; }
+        .suggestion-item:active { background-color: #eff6ff; }
+        @keyframes slideUp { from { transform: translateY(10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        .animate-card { animation: slideUp 0.3s ease-out forwards; }
+        .fixed-footer { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+        .file-upload {
+            position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer;
+            width: 100%; border: 2px dashed #cbd5e1; border-radius: 0.5rem; padding: 1rem;
+            text-align: center; transition: all 0.2s; background: #f8fafc; color: #64748b;
+        }
+        .file-upload:active { border-color: #3b82f6; background: #eff6ff; color: #3b82f6; }
+    </style>
+</head>
+<body class="flex flex-col min-h-screen text-slate-800">
+
+    <header class="bg-[#0c3c60] text-white shadow-md sticky top-0 z-40 pt-[env(safe-area-inset-top)]">
+        <div class="flex justify-between items-center p-4 max-w-xl mx-auto">
+            <h1 class="text-lg font-bold flex items-center gap-2 truncate">
+                <i class="fa-solid fa-school text-blue-300"></i> Controle de Atrasos
+            </h1>
+            <button onclick="clearDatabase()" class="text-xs bg-red-500/20 px-3 py-1.5 rounded-full text-red-100 hover:bg-red-500/40 transition flex items-center gap-1">
+                <i class="fa-solid fa-trash-can"></i> Limpar BD
+            </button>
+        </div>
+    </header>
+
+    <main class="flex-1 w-full max-w-xl mx-auto p-4 space-y-4 pb-36">
+
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 animate-card">
+            <div class="flex justify-between items-center mb-2">
+                <h2 class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Base de Dados Local</h2>
+                <span id="dbStatus" class="text-[9px] font-bold text-slate-500">0 alunos salvos</span>
+            </div>
+            <label class="file-upload">
+                <i class="fa-solid fa-file-pdf text-xl"></i>
+                <div class="text-left">
+                    <span class="block text-sm font-bold" id="fileName">Atualizar Lista (PDF)</span>
+                    <span class="block text-[10px] opacity-70">Os nomes ficam salvos apenas neste aparelho</span>
+                </div>
+                <input type="file" id="pdfInput" accept="application/pdf" class="hidden">
+                <div id="loadingText" class="hidden ml-auto text-xs font-bold text-blue-600"><i class="fas fa-circle-notch fa-spin"></i></div>
+            </label>
+        </div>
+
+        <div class="bg-white p-5 rounded-xl shadow-md border-t-4 border-[#0c3c60] animate-card" style="animation-delay: 0.1s">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Novo Registro</h2>
+                <span class="text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-bold">Ativo</span>
+            </div>
+            
+            <div class="space-y-4">
+                <div class="relative">
+                    <label class="block text-xs font-bold text-slate-500 mb-1 uppercase">Nome do Aluno</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="studentName" placeholder="Digite para buscar..." 
+                            class="w-full h-12 px-3 bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0c3c60] outline-none uppercase font-bold text-slate-700" autocomplete="off">
+                        <button id="clearName" class="w-12 h-12 flex items-center justify-center text-slate-400 border border-slate-300 rounded-lg hidden bg-white shrink-0 active:text-red-500">
+                            <i class="fa-solid fa-times text-lg"></i>
+                        </button>
+                    </div>
+                    <div id="suggestions" class="suggestions-box"></div>
+                </div>
+
+                <div>
+                    <input type="text" id="studentClass" placeholder="Turma (Preenchimento Automático)" 
+                        class="w-full h-10 px-3 bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0c3c60] outline-none uppercase text-sm font-semibold text-slate-600">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 mb-1 uppercase">Data</label>
+                        <input type="date" id="arrivalDate" class="w-full h-12 px-2 bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0c3c60] outline-none text-center font-medium text-slate-700 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 mb-1 uppercase">Hora</label>
+                        <input type="time" id="arrivalTime" class="w-full h-12 px-2 bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0c3c60] outline-none text-center font-mono text-lg font-bold text-[#0c3c60]">
+                    </div>
+                </div>
+
+                <button onclick="addRecord()" class="w-full bg-[#0c3c60] active:bg-blue-900 text-white font-bold h-12 rounded-lg shadow-lg transition transform active:scale-[0.98] flex justify-center items-center gap-2 text-base">
+                    <i class="fa-solid fa-plus"></i> Registrar Atraso
+                </button>
+            </div>
+        </div>
+
+        <div id="listSection" class="hidden animate-card" style="animation-delay: 0.2s">
+            <div class="flex justify-between items-end mb-2 px-1">
+                <h2 class="text-xs font-bold text-slate-400 uppercase tracking-widest">Lista do Dia (<span id="countDisplay">0</span>)</h2>
+                <button onclick="clearList()" class="text-xs text-red-500 font-semibold bg-red-50 px-2 py-1 rounded">Limpar</button>
+            </div>
+            <div id="recordsList" class="space-y-2.5"></div>
+        </div>
+    </main>
+
+    <div class="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 shadow-[0_-4px_20px_rgba(0,0,0,0.05)] z-50 fixed-footer">
+        <div class="max-w-xl mx-auto px-4 pt-3 grid grid-cols-2 gap-3">
+            <button onclick="generatePDF('preview')" class="w-full bg-slate-100 active:bg-slate-200 text-slate-700 font-bold py-3.5 rounded-xl border border-slate-300 transition flex flex-col items-center justify-center gap-1 leading-none shadow-sm">
+                <i class="fa-solid fa-eye text-lg text-[#0c3c60]"></i> <span class="text-xs">Visualizar PDF</span>
+            </button>
+            <button onclick="generatePDF('share')" class="w-full bg-green-600 active:bg-green-700 text-white font-bold py-3.5 rounded-xl shadow-lg transition flex flex-col items-center justify-center gap-1 leading-none">
+                <i class="fa-brands fa-whatsapp text-xl"></i> <span class="text-xs">Enviar Zap</span>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        let studentDatabase = []; 
+        let records = [];
+        
+        // --- 1. Inicialização e LocalStorage ---
+        function init() {
+            // Carregar do LocalStorage
+            const savedDb = localStorage.getItem('school_students_db');
+            if (savedDb) {
+                studentDatabase = JSON.parse(savedDb);
+                updateDbStatus();
+            }
+
+            const now = new Date();
+            const offset = now.getTimezoneOffset() * 60000;
+            const localISOTime = (new Date(now - offset)).toISOString().slice(0, -1);
+            document.getElementById('arrivalDate').value = localISOTime.split('T')[0];
+            const h = String(now.getHours()).padStart(2, '0');
+            const m = String(now.getMinutes()).padStart(2, '0');
+            document.getElementById('arrivalTime').value = `${h}:${m}`;
+        }
+
+        function updateDbStatus() {
+            document.getElementById('dbStatus').innerText = `${studentDatabase.length} alunos salvos`;
+        }
+
+        function clearDatabase() {
+            if(confirm("Deseja apagar a lista de alunos salva neste aparelho?")) {
+                localStorage.removeItem('school_students_db');
+                studentDatabase = [];
+                updateDbStatus();
+                alert("Base de dados limpa.");
+            }
+        }
+
+        init();
+
+        // --- 2. Leitura PDF e Salvamento ---
+        document.getElementById('pdfInput').addEventListener('change', async function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            document.getElementById('fileName').innerText = file.name;
+            document.getElementById('loadingText').classList.remove('hidden');
+
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
+                let countNew = 0;
+
+                for (let i = 1; i <= pdf.numPages; i++) {
+                    const page = await pdf.getPage(i);
+                    const textContent = await page.getTextContent();
+                    const items = textContent.items;
+
+                    let pageClass = "";
+                    const sortedItems = items.slice().sort((a, b) => b.transform[5] - a.transform[5]);
+                    
+                    for (let item of sortedItems) {
+                        const txt = item.str.trim();
+                        if (txt.length > 5 && (txt.includes('EINFA') || txt.includes('EFUND') || txt.includes('EMERE') || txt.includes('Manhã') || txt.includes('Tarde') || txt.includes('Turma'))) {
+                             pageClass = txt.replace(/Educação|Adventista|Liberdade/gi, '').trim().substring(0, 45);
+                             break;
+                        }
+                    }
+
+                    items.forEach(item => {
+                        let text = item.str.trim();
+                        if (text.length < 5 || /\d/.test(text)) return;
+                        if (['Matriculado', 'Aluno', 'Nome', 'Status', 'Data', 'Tipo', 'Total', 'Rematrícula', 'Série'].some(w => text.includes(w))) return;
+                        
+                        if (text && !studentDatabase.some(s => s.nome === text.toUpperCase())) {
+                            studentDatabase.push({ nome: text.toUpperCase(), turma: pageClass || "---" });
+                            countNew++;
+                        }
+                    });
+                }
+                
+                // Salvar no LocalStorage após ler o PDF
+                localStorage.setItem('school_students_db', JSON.stringify(studentDatabase));
+                updateDbStatus();
+                alert(`Sucesso! ${countNew} novos alunos adicionados e salvos.`);
+                
+            } catch (error) {
+                alert('Erro ao ler PDF.');
+            } finally {
+                document.getElementById('loadingText').classList.add('hidden');
+            }
+        });
+
+        // --- 3. Autocomplete ---
+        const inputName = document.getElementById('studentName');
+        const inputClass = document.getElementById('studentClass');
+        const suggestionsBox = document.getElementById('suggestions');
+        const clearBtn = document.getElementById('clearName');
+
+        inputName.addEventListener('input', function() {
+            const val = this.value.toUpperCase();
+            if (!val) { suggestionsBox.style.display = 'none'; clearBtn.classList.add('hidden'); return; }
+            clearBtn.classList.remove('hidden');
+
+            const matches = studentDatabase.filter(s => s.nome.includes(val)).slice(0, 8);
+            suggestionsBox.innerHTML = '';
+            
+            if (matches.length > 0) {
+                suggestionsBox.style.display = 'block';
+                matches.forEach(student => {
+                    const div = document.createElement('div');
+                    div.className = 'suggestion-item flex justify-between items-center';
+                    div.innerHTML = `
+                        <span class="font-bold text-slate-700 text-sm truncate w-2/3">${student.nome}</span>
+                        <span class="text-[10px] text-blue-600 bg-blue-50 px-2 py-0.5 rounded truncate w-1/3 text-right">${student.turma || ''}</span>
+                    `;
+                    div.onmousedown = (e) => { e.preventDefault(); selectStudent(student); };
+                    suggestionsBox.appendChild(div);
+                });
+            } else { suggestionsBox.style.display = 'none'; }
+        });
+
+        inputName.addEventListener('blur', () => setTimeout(() => suggestionsBox.style.display = 'none', 200));
+
+        function selectStudent(student) {
+            inputName.value = student.nome;
+            if(student.turma && student.turma !== "---") inputClass.value = student.turma;
+            suggestionsBox.style.display = 'none';
+        }
+
+        clearBtn.addEventListener('click', () => {
+            inputName.value = ''; inputClass.value = ''; suggestionsBox.style.display = 'none'; clearBtn.classList.add('hidden'); inputName.focus();
+        });
+
+        // --- 4. CRUD ---
+        function addRecord() {
+            const name = inputName.value.trim().toUpperCase();
+            const className = inputClass.value.trim().toUpperCase() || "-";
+            const date = document.getElementById('arrivalDate').value;
+            const time = document.getElementById('arrivalTime').value;
+
+            if (!name || !date || !time) { alert('Preencha os dados.'); return; }
+
+            const [ano, mes, dia] = date.split('-');
+            const dateFormatted = `${dia}/${mes}/${ano}`;
+
+            records.push({ name, className, dateFormatted, time });
+            renderList();
+            
+            inputName.value = ''; inputClass.value = ''; 
+            document.getElementById('clearName').classList.add('hidden');
+        }
+
+        function renderList() {
+            const listEl = document.getElementById('recordsList');
+            const sectionEl = document.getElementById('listSection');
+            document.getElementById('countDisplay').innerText = records.length;
+            listEl.innerHTML = '';
+
+            if (records.length > 0) {
+                sectionEl.classList.remove('hidden');
+                records.forEach((rec, index) => {
+                    const div = document.createElement('div');
+                    div.className = 'bg-white p-3 rounded-lg border border-slate-200 shadow-sm flex items-center justify-between';
+                    div.innerHTML = `
+                        <div class="min-w-0 flex-1 pr-2">
+                            <h4 class="font-bold text-slate-800 text-sm truncate">${rec.name}</h4>
+                            <div class="flex gap-2 mt-1">
+                                <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 truncate max-w-[150px]">${rec.className}</span>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <div class="text-right">
+                                <span class="block text-[10px] text-slate-400 font-bold">${rec.dateFormatted}</span>
+                                <span class="font-mono font-bold text-[#0c3c60] text-sm">${rec.time}</span>
+                            </div>
+                            <button onclick="removeRecord(${index})" class="text-slate-300 hover:text-red-500 p-2"><i class="fa-solid fa-trash"></i></button>
+                        </div>
+                    `;
+                    listEl.appendChild(div);
+                });
+            } else { sectionEl.classList.add('hidden'); }
+        }
+
+        function removeRecord(idx) { records.splice(idx, 1); renderList(); }
+        function clearList() { if(confirm('Limpar tudo?')) { records = []; renderList(); } }
+
+        // --- 5. LOGICA PDF ---
+        function getRank(className) {
+            if (!className) return 99;
+            const c = className.toUpperCase();
+            if (c.includes("EINFA") || c.includes("MATERNAL") || c.includes("INFANTIL") || c.includes("PRÉ")) return 1;
+            if (c.includes("EFUND") || c.includes("FUNDAMENTAL") || c.includes("º ANO")) return 2;
+            if (c.includes("EMERE") || c.includes("MÉDIO") || c.includes("MEDIO")) return 3;
+            return 4; 
+        }
+
+        function cleanTurma(rawName) {
+            if(!rawName || rawName === "---") return "---";
+            let c = rawName.toUpperCase();
+            c = c.replace("ENSINO MÉDIO", "E.M.").replace("ENSINO FUNDAMENTAL", "E.F.").replace("EDUCAÇÃO INFANTIL", "INF.");
+            c = c.replace(/EINFA|EMERE|EFUND|MANHÃ|TARDE/g, "").replace(/[-]/g, " ").replace(/\s+/g, " ").trim();
+            if(c.includes("MATERNAL")) return "MATERNAL " + (c.match(/\d/)? c.match(/\d/)[0] + " ANOS" : "");
+            return c;
+        }
+
+        async function generatePDF(action) {
+            if (records.length === 0) { alert('Lista vazia!'); return; }
+            const sortedRecords = [...records].sort((a, b) => {
+                const rankA = getRank(a.className);
+                const rankB = getRank(b.className);
+                if (rankA !== rankB) return rankA - rankB; 
+                return a.name.localeCompare(b.name); 
+            });
+
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            const primaryColor = [12, 60, 96]; 
+            
+            doc.setFillColor(...primaryColor);
+            doc.rect(0, 0, 210, 32, 'F');
+            doc.setTextColor(255, 255, 255);
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(16);
+            doc.text("COLÉGIO ADVENTISTA DA LIBERDADE", 105, 14, { align: 'center' });
+            doc.setFontSize(11);
+            doc.text("RELATÓRIO DIÁRIO DE ATRASOS E OCORRÊNCIAS", 105, 22, { align: 'center' });
+            
+            const today = new Date().toLocaleDateString('pt-BR');
+            doc.setFontSize(9);
+            doc.text(`Data de Emissão: ${today}`, 105, 28, { align: 'center' });
+
+            const tableData = sortedRecords.map((rec, i) => [i + 1, rec.name, cleanTurma(rec.className), rec.dateFormatted, rec.time, '']);
+            doc.autoTable({
+                startY: 40,
+                head: [['#', 'NOME DO ALUNO', 'TURMA / SÉRIE', 'DATA', 'HORA', 'ASSINATURA DO ALUNO']],
+                body: tableData,
+                theme: 'grid',
+                headStyles: { fillColor: primaryColor, textColor: 255, halign: 'center', fontSize: 9 },
+                styles: { fontSize: 8, cellPadding: 2 },
+                columnStyles: { 0: { cellWidth: 8 }, 2: { cellWidth: 40 }, 4: { fontStyle: 'bold' }, 5: { cellWidth: 35 } }
+            });
+
+            const fileName = `Relatorio_Atrasos_${today.replace(/\//g, '-')}.pdf`;
+            if (action === 'preview') {
+                window.open(doc.output('bloburl'), '_blank');
+            } else {
+                const pdfBlob = doc.output('blob');
+                const file = new File([pdfBlob], fileName, { type: 'application/pdf' });
+                if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                    await navigator.share({ files: [file], title: 'Relatório Escolar' });
+                } else {
+                    doc.save(fileName);
+                }
+            }
+        }
+    </script>
+</body>
+</html>
